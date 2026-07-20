@@ -1,0 +1,25 @@
+SARAH CHEN
+Technical Recruiter | sarah.chen@email.com | (415) 555-0101
+
+SUMMARY
+Senior technical recruiter with 7 years of full-cycle recruiting experience in B2B SaaS.
+Specialized in backend, platform, and DevOps engineering roles. Track record of filling
+Staff+ positions within 35-day average SLA.
+
+EXPERIENCE
+Senior Technical Recruiter — CloudHire SaaS (2020–Present)
+- Full-cycle recruiting for engineering teams (backend, platform, SRE)
+- Placed 12 Staff+ engineers in 2024 with 92% offer acceptance rate
+- Managed pipeline of 40+ active candidates using Greenhouse ATS
+- Partner with VP Engineering on structured debriefs and scorecards
+
+Technical Recruiter — DataFlow Inc (2017–2020)
+- Hired 45 engineers across Series A–B growth stage
+- Built diverse pipelines through LinkedIn Recruiter and Gem sourcing
+- Boolean search expert; evaluated technical resumes independently
+
+SKILLS
+Greenhouse, Lever, LinkedIn Recruiter, Gem, Boolean Search, Structured Interviews
+
+EDUCATION
+B.S. Human Resources Management, UC Berkeley
