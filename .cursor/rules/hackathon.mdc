@@ -1,0 +1,15 @@
+---
+description: ScreenLoop hackathon build rules — PRD locked, phase-gated execution
+alwaysApply: true
+---
+
+# ScreenLoop Build Rules
+
+Read AGENTS.md and PRD_BUILDWEEK_FINAL.md before any work.
+
+- PRD is LOCKED. New ideas go to BACKLOG.md only.
+- Phase order: CLI pipeline → API → UI → hardening → polish → demo → submission.
+- All agent calls use GPT-5.6 with JSON structured outputs.
+- Every agent returns full prompt+response trace in run log.
+- Test with `python backend/run_pipeline.py --sample --mock` after pipeline changes.
+- Commit after every working increment.
