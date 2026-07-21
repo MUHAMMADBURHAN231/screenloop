@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import json
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
 from backend.models import AgentTrace, PipelineStage, ScreeningRun
-from backend.store import save_run
+from backend.store import get_run, save_run
+from backend.tests.fixtures import SAMPLE_REQUIREMENTS
 
 client = TestClient(app)
 
@@ -43,6 +44,26 @@ def test_create_run_empty_jd():
         data={"job_description": "", "use_sample": "true"},
     )
     assert response.status_code in (400, 422)
+
+
+def test_demo_run_ignores_custom_requirements_override():
+    with (
+        patch("backend.main.DEMO_MODE", True),
+        patch("backend.main.run_screening_pipeline", new_callable=AsyncMock),
+    ):
+        response = client.post(
+            "/api/runs",
+            data={
+                "job_description": "Custom non-bulleted job description",
+                "use_sample": "true",
+                "requirements": json.dumps(["One junk requirement"]),
+            },
+        )
+
+    assert response.status_code == 200
+    run = get_run(response.json()["run_id"])
+    assert run is not None
+    assert run.requirements == SAMPLE_REQUIREMENTS
 
 
 def test_requirements_preview_demo_mode_uses_fallback():

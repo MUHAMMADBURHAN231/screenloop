@@ -284,9 +284,15 @@ export default function Home() {
           Screen resumes with three AI agents — every score backed by evidence.
         </p>
         {demoMode && (
-          <span className="pill" style={{ background: "#fef9c3", color: "#854d0e" }}>
-            Deterministic sample mode — no GPT calls
-          </span>
+          <div>
+            <span className="pill" style={{ background: "#fef9c3", color: "#854d0e" }}>
+              Deterministic sample mode — no GPT calls
+            </span>
+            <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
+              Job description and requirements are locked to the bundled sample in demo mode.
+              Add an OpenAI key to screen your own JD live.
+            </p>
+          </div>
         )}
       </header>
 
@@ -338,6 +344,7 @@ export default function Home() {
           onChange={(e) => setJd(e.target.value)}
           placeholder="Paste the job description here — the sample loads automatically when the backend is running."
           aria-label="Job description"
+          disabled={demoMode}
         />
 
         <h2 style={{ fontSize: 18, fontWeight: 600, margin: "20px 0 4px", display: "flex", alignItems: "center" }}>
@@ -370,6 +377,7 @@ export default function Home() {
                 type="button"
                 aria-label={`Remove requirement: ${req}`}
                 onClick={() => removeRequirement(i)}
+                disabled={demoMode}
               >
                 ×
               </button>
@@ -395,14 +403,20 @@ export default function Home() {
             }}
             placeholder="Add a requirement, e.g. '3+ years Greenhouse experience'"
             aria-label="Add a requirement"
+            disabled={demoMode}
           />
-          <button className="btn-secondary" onClick={addRequirement} type="button">
+          <button
+            className="btn-secondary"
+            onClick={addRequirement}
+            type="button"
+            disabled={demoMode}
+          >
             Add
           </button>
           <button
             className="btn-secondary"
             onClick={reExtractRequirements}
-            disabled={extracting || !jd.trim()}
+            disabled={extracting || !jd.trim() || demoMode}
             type="button"
           >
             {extracting ? "Extracting…" : "Re-extract from JD"}

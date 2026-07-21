@@ -150,6 +150,10 @@ async def create_run(
             "No OPENAI_API_KEY configured — demo mode only supports the bundled "
             "sample resumes. Add a key to .env to screen your own files.",
         )
+    if DEMO_MODE:
+        from backend.tests.fixtures import get_mock_requirements
+
+        req_override = get_mock_requirements()
 
     run_id = create_run_id()
     candidates: list[CandidateResult] = []

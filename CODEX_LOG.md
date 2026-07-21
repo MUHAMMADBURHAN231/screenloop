@@ -20,6 +20,7 @@ One line per significant Codex/Cursor task. Feeds README "How Codex and GPT-5.6 
 - Verified live Chat Completions access for `gpt-5.6-sol` and set it as the default model ID
 - Replaced regex-only JD requirement extraction with traced GPT-5.6 structured outputs plus heuristic fallback
 - Hardened live Evaluator/Advocate grounding: bullet-prefix alignment, contiguous quote repair, paraphrase demotion
+- Locked demo-mode JD controls and forced canonical sample requirements at the API boundary
 
 ## Dated build evidence
 
