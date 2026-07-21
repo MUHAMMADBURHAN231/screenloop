@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import time
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.models import PipelineStage, ScreeningRun
+from backend.models import AgentTrace, PipelineStage, ScreeningRun
 from backend.store import save_run
 
 client = TestClient(app)
@@ -27,6 +28,7 @@ def test_sample_jd():
     data = response.json()
     assert "job_description" in data
     assert len(data["requirements"]) >= 3
+    assert data.get("source") == "heuristic"
 
 
 def test_sample_resumes_list():
@@ -41,6 +43,62 @@ def test_create_run_empty_jd():
         data={"job_description": "", "use_sample": "true"},
     )
     assert response.status_code in (400, 422)
+
+
+def test_requirements_preview_demo_mode_uses_fallback():
+    with patch("backend.main.DEMO_MODE", True):
+        response = client.post(
+            "/api/requirements/preview",
+            json={
+                "job_description": (
+                    "## Requirements\n"
+                    "- Five years of full-cycle technical recruiting experience\n"
+                    "- Experience with Greenhouse or Lever ATS platforms\n"
+                    "- Strong Boolean search and evaluation skills\n"
+                )
+            },
+        )
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["requirements"]) >= 3
+    assert data["source"] == "fallback"
+    assert data["demo_mode"] is True
+
+
+def test_requirements_preview_live_mode_uses_structured():
+    one_line = (
+        "Need a recruiter with 5+ years SaaS hiring, Greenhouse, Boolean search, "
+        "and Staff+ placements."
+    )
+    fake_reqs = [
+        "5+ years SaaS hiring",
+        "Greenhouse experience",
+        "Boolean search skills",
+        "Staff+ placements",
+    ]
+    fake_trace = AgentTrace(
+        agent="REQUIREMENTS",
+        prompt="test",
+        response_raw=json.dumps({"requirements": fake_reqs}),
+        parsed={"source": "structured", "requirements": fake_reqs},
+    )
+    with (
+        patch("backend.main.DEMO_MODE", False),
+        patch(
+            "backend.main.extract_requirements",
+            return_value=(fake_reqs, fake_trace),
+        ),
+    ):
+        response = client.post(
+            "/api/requirements/preview",
+            json={"job_description": one_line},
+        )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["requirements"] == fake_reqs
+    assert data["source"] == "structured"
+    assert data["demo_mode"] is False
+    assert data["trace"]["agent"] == "REQUIREMENTS"
 
 
 def test_failed_sse_run_emits_terminal_failure():

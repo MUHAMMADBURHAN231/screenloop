@@ -28,7 +28,8 @@ from backend.models import (
 )
 from backend.openai_client import OpenAIClient
 from backend.orchestrator import run_screening_pipeline
-from backend.pdf_extract import extract_requirements_from_jd, extract_text_from_bytes
+from backend.agents.requirements import extract_requirements
+from backend.pdf_extract import extract_requirements_heuristic, extract_text_from_bytes
 from backend.store import create_run_id, get_run, list_runs, save_run
 
 app = FastAPI(title="ScreenLoop API", version="1.0.0")
@@ -74,13 +75,38 @@ def get_sample_jd() -> dict:
     if not jd_path.exists():
         raise HTTPException(404, "Sample JD not found")
     text = jd_path.read_text(encoding="utf-8")
-    return {"job_description": text, "requirements": extract_requirements_from_jd(text)}
+    # Deterministic for the free judge path — no paid model call.
+    return {
+        "job_description": text,
+        "requirements": extract_requirements_heuristic(text),
+        "source": "heuristic",
+    }
 
 
 @app.post("/api/requirements/preview")
 def preview_requirements(body: RequirementsPreviewRequest) -> dict:
     """Extract requirements from a JD so the user can review/edit them pre-run."""
-    return {"requirements": extract_requirements_from_jd(body.job_description)}
+    if DEMO_MODE:
+        requirements = extract_requirements_heuristic(body.job_description)
+        return {
+            "requirements": requirements,
+            "source": "fallback",
+            "demo_mode": True,
+        }
+    requirements, trace = extract_requirements(
+        body.job_description,
+        client=OpenAIClient(),
+        allow_model=True,
+    )
+    source = "fallback"
+    if isinstance(trace.parsed, dict):
+        source = str(trace.parsed.get("source") or "structured")
+    return {
+        "requirements": requirements,
+        "source": source,
+        "trace": trace.model_dump(),
+        "demo_mode": False,
+    }
 
 
 @app.get("/api/sample/resumes")
@@ -161,7 +187,7 @@ async def create_run(
     run = ScreeningRun(
         run_id=run_id,
         job_description=job_description,
-        requirements=req_override or extract_requirements_from_jd(job_description),
+        requirements=req_override or [],
         candidates=candidates,
         created_at=time.time(),
     )
@@ -170,8 +196,10 @@ async def create_run(
     async def execute() -> None:
         try:
             if DEMO_MODE:
-                from backend.tests.fixtures import get_mock_handlers
+                from backend.tests.fixtures import get_mock_handlers, get_mock_requirements
 
+                if not run.requirements:
+                    run.requirements = get_mock_requirements()
                 await run_screening_pipeline(
                     run,
                     mock_handlers=get_mock_handlers(run.candidates, run.requirements),
@@ -289,8 +317,10 @@ async def rerun_candidate(run_id: str, body: RerunRequest) -> dict:
     client = None
     mock_handlers = None
     if DEMO_MODE:
-        from backend.tests.fixtures import get_mock_handlers
+        from backend.tests.fixtures import get_mock_handlers, get_mock_requirements
 
+        if not run.requirements:
+            run.requirements = get_mock_requirements()
         mock_handlers = get_mock_handlers(run.candidates, run.requirements)
     else:
         client = OpenAIClient()

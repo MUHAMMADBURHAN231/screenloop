@@ -34,7 +34,7 @@ In the bundled sample, Casey Rivera moves from **16 → 80** and **rank #13 → 
 
 ### Live GPT-5.6 mode
 
-Set `OPENAI_API_KEY` and ScreenLoop uses GPT-5.6 for all three agents with schema-constrained JSON outputs.
+Set `OPENAI_API_KEY` and ScreenLoop uses **`gpt-5.6-sol`** (configurable via `OPENAI_MODEL`) for JD requirement extraction plus all three screening agents with schema-constrained JSON outputs.
 
 ### Deterministic sample mode
 
@@ -49,7 +49,7 @@ Requirements:
 - npm
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/screenloop.git
+git clone https://github.com/MUHAMMADBURHAN231/screenloop.git
 cd screenloop
 
 python -m pip install -r backend/requirements.txt
@@ -62,7 +62,8 @@ Optional live-mode configuration:
 
 ```powershell
 Copy-Item .env.example .env
-# Add OPENAI_API_KEY to .env
+# Add OPENAI_API_KEY to .env only for a live GPT-5.6 run.
+# Default model is gpt-5.6-sol (account-verified Chat Completions + json_schema ID).
 ```
 
 Windows PowerShell:
@@ -83,6 +84,18 @@ npm run dev
 ```
 
 Open **http://localhost:3000** and click **Screen 15 sample resumes**.
+
+### Judge quick path
+
+No API key or paid call is required:
+
+1. Run `.\run.ps1`.
+2. Open `http://localhost:3000`.
+3. Click **Screen 15 sample resumes**.
+4. Open **Casey Rivera** to inspect the grounded 16 → 80 re-score and full trace.
+5. Select candidates and export the Markdown audit report.
+
+Detailed cross-platform testing instructions are in [docs/JUDGE_TESTING.md](docs/JUDGE_TESTING.md).
 
 ## CLI
 
@@ -126,13 +139,14 @@ npx tsc --noEmit
 npm run build
 ```
 
-Current verified baseline:
+Verified locally on July 21, 2026:
 
-- 11 backend tests passing
-- 15 candidates ranked in the sample pipeline
-- 3 grounded Advocate rescues
+- 19 backend tests passing
+- Live model ID confirmed: `gpt-5.6-sol` (structured JSON)
+- One-line JD extraction returns multiple structured requirements
+- 15 candidates ranked in the deterministic sample pipeline
+- 3 grounded Advocate rescues (Casey Rivera, Jordan Blake, Morgan Lee)
 - Next.js type-check and production build passing
-- Backend and frontend HTTP smoke tests passing
 
 ## Project structure
 
@@ -162,8 +176,11 @@ docs/
 - Added evidence validation, deterministic scoring, failure isolation, and complete trace rendering.
 - Diagnosed Windows shell, Next.js build contention, and malformed fixture issues.
 
+The build was completed during the July 13–21 submission period. Dated Git commits and [CODEX_LOG.md](CODEX_LOG.md) distinguish the hackathon implementation work; the repository did not contain a pre-existing ScreenLoop product.
+
 **GPT-5.6**
 
+- Extracts discrete screening requirements from the job description (with heuristic fallback).
 - Structures raw resumes in live mode.
 - Evaluates candidates requirement by requirement.
 - Challenges potential false negatives through the Advocate.
@@ -178,9 +195,17 @@ docs/
 
 ## Scope and privacy
 
-ScreenLoop is a hackathon prototype, not an autonomous hiring system. It has no authentication or database, never sends outreach, and does not support scanned-PDF OCR. Run logs are stored locally in `backend/runs/` and can contain resume text and prompts; do not publish those files.
+ScreenLoop is a hackathon prototype for decision support, not an autonomous hiring system or a claim of legal or fairness compliance. It has no authentication or database, never sends outreach, and does not support scanned-PDF OCR. It has been evaluated with synthetic data, not validated for bias or production hiring.
+
+In live mode, uploaded resume text and prompts are sent to the OpenAI API for processing. Use only synthetic data or resumes you are authorized to process, follow applicable OpenAI terms and privacy obligations, and do not publish generated run logs. In deterministic mode, no model API call is made. In both modes, run logs are stored locally in `backend/runs/` and can contain resume text and prompts.
 
 All bundled candidates are synthetic.
+
+## Third-party software
+
+ScreenLoop uses the open-source packages declared in `backend/requirements.txt` and `frontend/package.json`. Exact frontend versions, integrity hashes, and package license metadata are recorded in `frontend/package-lock.json`. The project contains no third-party images, fonts, music, or copied resume data.
+
+Before judging, see [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) for the required external Devpost, video, repository-access, and Codex session steps.
 
 ## License
 

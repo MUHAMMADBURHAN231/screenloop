@@ -4,9 +4,10 @@ import json
 
 from backend.agents.prompts import ADVOCATE_SYSTEM
 from backend.agents.schemas import ADVOCATE_SCHEMA
-from backend.agents.evaluator import normalize_evidence
+from backend.agents.evaluator import ground_evidence_quote, normalize_evidence
 from backend.models import (
     AdvocateResult,
+    AdvocateStrength,
     AgentExecutionError,
     AgentTrace,
     EvaluationResult,
@@ -16,15 +17,20 @@ from backend.openai_client import OpenAIClient, call_with_model
 
 
 def validate_advocate(result: AdvocateResult, raw_text: str) -> AdvocateResult:
-    normalized_resume = normalize_evidence(raw_text)
+    grounded_quotes: list[str] = []
     for quote in result.overlooked_evidence:
-        normalized_quote = normalize_evidence(quote)
-        if not normalized_quote:
-            raise ValueError("Advocate returned blank evidence.")
-        if normalized_quote not in normalized_resume:
-            raise ValueError("Advocate evidence is not present in the resume.")
+        grounded = ground_evidence_quote(quote, raw_text)
+        if grounded and grounded.casefold() != "not found":
+            if normalize_evidence(grounded) in normalize_evidence(raw_text):
+                grounded_quotes.append(grounded)
+
+    result.overlooked_evidence = grounded_quotes
+
+    # Paraphrased "evidence" is common in live mode — demote instead of failing the run.
     if result.recommend_second_look and not result.overlooked_evidence:
-        raise ValueError("A second-look recommendation requires grounded evidence.")
+        result.recommend_second_look = False
+        if result.strength == AdvocateStrength.STRONG:
+            result.strength = AdvocateStrength.MODERATE
     return result
 
 
@@ -50,10 +56,10 @@ Red Flags: {', '.join(evaluation.red_flags) or 'None'}
 Requirement Breakdown:
 {json.dumps([r.model_dump() for r in evaluation.requirements], indent=2)}
 
-Original Resume (for quote verification):
+Original Resume (overlooked_evidence MUST be contiguous verbatim substrings copied from this text):
 {raw_text}
 
-Argue the best case for this candidate."""
+Argue the best case for this candidate. If you cannot quote the resume verbatim, set recommend_second_look to false."""
 
     prompt = f"{ADVOCATE_SYSTEM}\n\n{user}"
     raw = ""

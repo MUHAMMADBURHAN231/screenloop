@@ -73,6 +73,7 @@ export interface ScreeningRun {
   run_id: string;
   job_description: string;
   requirements: string[];
+  requirements_trace?: AgentTrace | null;
   stage: string;
   candidates: CandidateResult[];
   events: ProgressEvent[];
@@ -175,17 +176,19 @@ export function subscribeToEvents(
   return source;
 }
 
-export async function previewRequirements(jobDescription: string): Promise<string[]> {
+export async function previewRequirements(
+  jobDescription: string,
+): Promise<{ requirements: string[]; source?: string }> {
   const res = await fetch(`${API_BASE}/api/requirements/preview`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ job_description: jobDescription }),
   });
-  const data = await readJson<{ requirements: string[] }>(
+  const data = await readJson<{ requirements: string[]; source?: string }>(
     res,
     "Failed to extract requirements",
   );
-  return data.requirements;
+  return data;
 }
 
 export async function fetchRunHistory(): Promise<RunSummary[]> {

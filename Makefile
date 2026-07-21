@@ -1,11 +1,11 @@
 .PHONY: install backend frontend run test cli-sample
 
 install:
-	cd backend && pip install -r requirements.txt
+	python -m pip install -r backend/requirements.txt
 	cd frontend && npm install
 
 backend:
-	cd backend && python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+	python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 
 frontend:
 	cd frontend && npm run dev
@@ -16,7 +16,7 @@ run:
 	@echo "Or use: ./run.ps1"
 
 test:
-	pytest backend/tests -v
+	python -m pytest backend/tests -v
 
 cli-sample:
 	python backend/run_pipeline.py --sample --mock

@@ -35,6 +35,10 @@ class ParsedProfile(BaseModel):
     raw_flags: list[str] = Field(default_factory=list)
 
 
+class RequirementExtraction(BaseModel):
+    requirements: list[str] = Field(default_factory=list)
+
+
 class RequirementScore(BaseModel):
     requirement: str
     met: MetStatus
@@ -120,6 +124,7 @@ class ScreeningRun(BaseModel):
     run_id: str
     job_description: str
     requirements: list[str] = Field(default_factory=list)
+    requirements_trace: AgentTrace | None = None
     stage: PipelineStage = PipelineStage.IDLE
     candidates: list[CandidateResult] = Field(default_factory=list)
     events: list[ProgressEvent] = Field(default_factory=list)

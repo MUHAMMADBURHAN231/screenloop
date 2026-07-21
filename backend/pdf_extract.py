@@ -32,8 +32,8 @@ def extract_text_from_path(path: Path) -> str:
     return extract_text_from_bytes(path.name, path.read_bytes())
 
 
-def extract_requirements_from_jd(jd_text: str) -> list[str]:
-    """Extract bullet requirements from JD text heuristically."""
+def extract_requirements_heuristic(jd_text: str) -> list[str]:
+    """Extract bullet requirements from JD text heuristically (fallback only)."""
     requirements: list[str] = []
     in_req_section = False
 
@@ -67,3 +67,7 @@ def extract_requirements_from_jd(jd_text: str) -> list[str]:
         ][:8]
 
     return requirements[:12]
+
+
+# Backward-compatible alias used by older call sites / tests during transition.
+extract_requirements_from_jd = extract_requirements_heuristic

@@ -7,6 +7,29 @@ from typing import Any
 from backend.models import AdvocateStrength, CandidateResult, MetStatus
 
 
+# Deterministic sample requirements — independent of JD prose formatting.
+SAMPLE_REQUIREMENTS = [
+    "5+ years of full-cycle technical recruiting experience in SaaS or technology companies",
+    "Proven track record filling senior engineering roles (Staff+ level) within 45-day SLA",
+    "Experience with Greenhouse or Lever ATS and sourcing tools (LinkedIn Recruiter, Gem)",
+    "Strong Boolean search skills and ability to evaluate technical resumes without engineering support",
+    "Experience building diverse pipelines and running structured debriefs with hiring managers",
+    "Excellent written communication for candidate outreach and hiring manager updates",
+    "Bachelor's degree or equivalent practical experience",
+]
+
+
+def get_mock_requirements() -> list[str]:
+    return list(SAMPLE_REQUIREMENTS)
+
+
+def get_mock_requirements_response(
+    requirements: list[str] | None = None,
+) -> tuple[dict[str, Any], str]:
+    data = {"requirements": list(requirements or SAMPLE_REQUIREMENTS)}
+    return data, json.dumps(data)
+
+
 def _line(raw_text: str, *needles: str) -> str:
     for line in raw_text.splitlines():
         stripped = line.strip()
@@ -133,7 +156,9 @@ def get_mock_handlers(
     candidates: list[CandidateResult], requirements: list[str]
 ) -> dict[str, dict[str, Any]]:
     """Deterministic mock responses for CLI/tests without API calls."""
-    handlers: dict[str, dict[str, Any]] = {}
+    handlers: dict[str, Any] = {
+        "__requirements__": get_mock_requirements_response(requirements),
+    }
 
     profiles = {
         "01_sarah_chen": ("Sarah Chen", 5, "Strong SaaS recruiter with proven Staff+ placements."),

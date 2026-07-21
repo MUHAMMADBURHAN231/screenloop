@@ -16,3 +16,16 @@ One line per significant Codex/Cursor task. Feeds README "How Codex and GPT-5.6 
 - Added server-owned weighted scoring and evidence/requirement validation
 - Hardened concurrent agent execution, terminal failures, and unranked manual-review states
 - Exposed original resumes and complete Parser/Evaluator/Advocate/Re-score traces in the audit panel
+- Audited the repository against official submission rules and added judge testing, privacy, provenance, and final-submission guidance
+- Verified live Chat Completions access for `gpt-5.6-sol` and set it as the default model ID
+- Replaced regex-only JD requirement extraction with traced GPT-5.6 structured outputs plus heuristic fallback
+- Hardened live Evaluator/Advocate grounding: bullet-prefix alignment, contiguous quote repair, paraphrase demotion
+
+## Dated build evidence
+
+- 2026-07-20 `c0766c5` — implemented the three-agent FastAPI pipeline and CLI
+- 2026-07-20 `12614b6` and `0696b25` — built the Next.js workbench and audit experience
+- 2026-07-20 `a51f2d9` — added README, demo script, and submission pitch
+- 2026-07-21 `d3cbb20` — integrated and hardened the complete ScreenLoop submission
+
+The required Codex `/feedback` Session ID is submitted directly in Devpost and is not replaced by these Git commit identifiers.

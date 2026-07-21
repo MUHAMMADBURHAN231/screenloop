@@ -40,6 +40,7 @@ export default function Home() {
   const [requirements, setRequirements] = useState<string[]>([]);
   const [newRequirement, setNewRequirement] = useState("");
   const [extracting, setExtracting] = useState(false);
+  const [requirementsSource, setRequirementsSource] = useState<string | null>(null);
   const [history, setHistory] = useState<RunSummary[]>([]);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -57,7 +58,11 @@ export default function Home() {
     try {
       const data = await fetchSampleJd();
       setJd((prev) => prev || data.job_description);
-      setRequirements((prev) => (prev.length > 0 ? prev : data.requirements));
+      setRequirements((prev) => {
+        if (prev.length > 0) return prev;
+        setRequirementsSource("heuristic");
+        return data.requirements;
+      });
     } catch {
       setError("Backend is online, but the sample job description could not be loaded.");
     }
@@ -189,7 +194,9 @@ export default function Home() {
     if (!jd.trim()) return;
     setExtracting(true);
     try {
-      setRequirements(await previewRequirements(jd));
+      const data = await previewRequirements(jd);
+      setRequirements(data.requirements);
+      setRequirementsSource(data.source || "structured");
     } catch {
       setError("Could not extract requirements from the job description.");
     } finally {
@@ -339,6 +346,21 @@ export default function Home() {
         <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
           Extracted from the job description — remove, edit, or add your own before
           screening. Every candidate is scored requirement by requirement, with evidence.
+          {requirementsSource && (
+            <>
+              {" "}
+              Source:{" "}
+              <code>
+                {requirementsSource === "fallback"
+                  ? "heuristic fallback"
+                  : requirementsSource === "heuristic"
+                    ? "sample heuristic"
+                    : requirementsSource === "mock"
+                      ? "deterministic mock"
+                      : "GPT-5.6 structured"}
+              </code>
+            </>
+          )}
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
           {requirements.map((req, i) => (
@@ -455,6 +477,38 @@ export default function Home() {
       {run && ranked.length > 0 && (
         <>
           {stage === "complete" && <RunSummaryStrip candidates={ranked} />}
+          {run.requirements_trace && (
+            <section className="card" style={{ marginBottom: 16 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
+                JD requirement extraction
+              </h2>
+              <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 8 }}>
+                Preprocessing for the three screening agents
+                {typeof run.requirements_trace.parsed === "object" &&
+                run.requirements_trace.parsed &&
+                "source" in (run.requirements_trace.parsed as Record<string, unknown>)
+                  ? ` — source: ${(run.requirements_trace.parsed as { source?: string }).source}`
+                  : ""}
+                {run.requirements_trace.error ? " (model failed; heuristic fallback used)" : ""}.
+              </p>
+              <details className="audit-details">
+                <summary>View extraction prompt and response</summary>
+                {run.requirements_trace.error && (
+                  <div className="trace-error">{run.requirements_trace.error}</div>
+                )}
+                <h4>Prompt</h4>
+                <pre>{run.requirements_trace.prompt || "No prompt captured."}</pre>
+                <h4>Raw response</h4>
+                <pre>{run.requirements_trace.response_raw || "No response captured."}</pre>
+                <h4>Parsed output</h4>
+                <pre>
+                  {run.requirements_trace.parsed
+                    ? JSON.stringify(run.requirements_trace.parsed, null, 2)
+                    : "No parsed output."}
+                </pre>
+              </details>
+            </section>
+          )}
           <ResultsTable
             candidates={ranked}
             selected={selected}

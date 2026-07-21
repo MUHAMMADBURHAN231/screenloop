@@ -1,5 +1,17 @@
 """Agent JSON schemas for structured outputs."""
 
+REQUIREMENTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "requirements": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
+    },
+    "required": ["requirements"],
+    "additionalProperties": False,
+}
+
 PARSER_SCHEMA = {
     "type": "object",
     "properties": {

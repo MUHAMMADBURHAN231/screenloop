@@ -15,7 +15,7 @@ from backend.config import SAMPLE_DATA_DIR
 from backend.models import CandidateResult, ScreeningRun
 from backend.openai_client import OpenAIClient
 from backend.orchestrator import run_screening_pipeline
-from backend.pdf_extract import extract_requirements_from_jd, extract_text_from_path
+from backend.pdf_extract import extract_text_from_path
 from backend.store import create_run_id, save_run
 
 
@@ -34,14 +34,14 @@ def load_sample_run() -> ScreeningRun:
     return ScreeningRun(
         run_id=create_run_id(),
         job_description=jd_text,
-        requirements=extract_requirements_from_jd(jd_text),
+        requirements=[],
         candidates=candidates,
     )
 
 
 def print_results(run: ScreeningRun) -> None:
     print("\n" + "=" * 70)
-    print(f"ScreenLoop Results — Run {run.run_id}")
+    print(f"ScreenLoop Results - Run {run.run_id}")
     print("=" * 70)
     ranked = sorted(
         [c for c in run.candidates if c.rank],
@@ -51,7 +51,7 @@ def print_results(run: ScreeningRun) -> None:
     print("-" * 70)
     for c in ranked:
         name = c.parsed.name if c.parsed else c.filename
-        verdict = (c.evaluation.verdict_line if c.evaluation else "—")[:28]
+        verdict = (c.evaluation.verdict_line if c.evaluation else "-")[:28]
         second = "YES" if c.second_look else ""
         print(f"{c.rank:<6}{name:<25}{c.final_score:<8}{verdict:<30}{second}")
 
@@ -90,7 +90,7 @@ async def main() -> int:
         run = ScreeningRun(
             run_id=create_run_id(),
             job_description=jd_text,
-            requirements=extract_requirements_from_jd(jd_text),
+            requirements=[],
             candidates=candidates,
         )
     else:
@@ -102,8 +102,9 @@ async def main() -> int:
     mock_handlers = None
     client = None
     if args.mock:
-        from backend.tests.fixtures import get_mock_handlers
+        from backend.tests.fixtures import get_mock_handlers, get_mock_requirements
 
+        run.requirements = get_mock_requirements()
         mock_handlers = get_mock_handlers(run.candidates, run.requirements)
     else:
         client = OpenAIClient()

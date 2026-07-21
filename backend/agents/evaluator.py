@@ -12,8 +12,12 @@ from backend.models import (
     EvaluationResult,
     MetStatus,
     ParsedProfile,
+    RequirementScore,
 )
 from backend.openai_client import OpenAIClient, call_with_model
+
+
+BULLET_PREFIX_RE = re.compile(r"^(?:[-•*]|\d+[.)])\s+")
 
 
 def normalize_evidence(value: str) -> str:
@@ -22,18 +26,101 @@ def normalize_evidence(value: str) -> str:
     return re.sub(r"\s+", " ", normalized).strip()
 
 
+def clean_requirement_label(value: str) -> str:
+    return BULLET_PREFIX_RE.sub("", value.strip()).strip()
+
+
+def ground_evidence_quote(quote: str, raw_text: str) -> str | None:
+    """Return a resume-grounded quote, repairing common live-model drift."""
+    stripped = quote.strip()
+    if not stripped:
+        return None
+    if stripped.casefold() == "not found":
+        return "Not found"
+
+    n_resume = normalize_evidence(raw_text)
+    n_quote = normalize_evidence(stripped)
+    if n_quote in n_resume:
+        return stripped
+
+    tokens = n_quote.split()
+    for end in range(len(tokens), 3, -1):
+        candidate = " ".join(tokens[:end])
+        if len(candidate) < 20:
+            break
+        if candidate not in n_resume:
+            continue
+        for line in raw_text.splitlines():
+            line_stripped = line.strip()
+            if not line_stripped:
+                continue
+            n_line = normalize_evidence(line_stripped)
+            if candidate in n_line or n_line in candidate:
+                return line_stripped
+        # Multi-line contiguous block match
+        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        for i in range(len(lines)):
+            for j in range(i, min(i + 3, len(lines))):
+                block = " ".join(lines[i : j + 1])
+                if candidate in normalize_evidence(block):
+                    return " ".join(lines[i : j + 1])
+        return candidate
+
+    # Token-overlap fallback: pick the densest resume line.
+    quote_tokens = set(tokens)
+    best_line = ""
+    best_overlap = 0
+    for line in raw_text.splitlines():
+        line_stripped = line.strip()
+        if len(line_stripped) < 20:
+            continue
+        overlap = len(quote_tokens & set(normalize_evidence(line_stripped).split()))
+        if overlap > best_overlap:
+            best_overlap = overlap
+            best_line = line_stripped
+    if best_line and best_overlap >= max(4, min(6, len(quote_tokens) // 3)):
+        return best_line
+    return None
+
+
+def align_requirement_rows(
+    rows: list[RequirementScore],
+    requirements: list[str],
+) -> list[RequirementScore]:
+    """Map model rows onto the canonical requirement list (order + bullet cleanup)."""
+    unused = list(rows)
+    aligned: list[RequirementScore] = []
+
+    for requirement in requirements:
+        target = normalize_evidence(requirement)
+        match_idx = None
+        for idx, row in enumerate(unused):
+            label = normalize_evidence(clean_requirement_label(row.requirement))
+            if label == target:
+                match_idx = idx
+                break
+        if match_idx is None:
+            raise ValueError(
+                "Evaluator must return every requirement exactly once and in the supplied order."
+            )
+        row = unused.pop(match_idx)
+        row.requirement = requirement
+        aligned.append(row)
+
+    if unused:
+        raise ValueError(
+            "Evaluator must return every requirement exactly once and in the supplied order."
+        )
+    return aligned
+
+
 def validate_evaluation(
     result: EvaluationResult,
     requirements: list[str],
     raw_text: str,
 ) -> EvaluationResult:
-    returned = [item.requirement for item in result.requirements]
-    if returned != requirements:
-        raise ValueError(
-            "Evaluator must return every requirement exactly once and in the supplied order."
-        )
+    result.requirements = align_requirement_rows(result.requirements, requirements)
 
-    normalized_resume = normalize_evidence(raw_text)
     points = {MetStatus.YES: 100, MetStatus.PARTIAL: 50, MetStatus.NO: 0}
     weighted_points = 0.0
     total_weight = 0.0
@@ -45,14 +132,29 @@ def validate_evaluation(
                 f'Evaluator returned blank evidence for "{item.requirement}".'
             )
         if quote.casefold() == "not found":
+            item.evidence_quote = "Not found"
             if item.met == MetStatus.YES:
                 raise ValueError(
                     f'Evaluator marked "{item.requirement}" yes without resume evidence.'
                 )
-        elif normalize_evidence(quote) not in normalized_resume:
-            raise ValueError(
-                f'Evidence quote for "{item.requirement}" is not present in the resume.'
-            )
+        else:
+            grounded = ground_evidence_quote(quote, raw_text)
+            if grounded is None:
+                raise ValueError(
+                    f'Evidence quote for "{item.requirement}" is not present in the resume.'
+                )
+            if grounded.casefold() == "not found":
+                item.evidence_quote = "Not found"
+                if item.met == MetStatus.YES:
+                    raise ValueError(
+                        f'Evaluator marked "{item.requirement}" yes without resume evidence.'
+                    )
+            else:
+                item.evidence_quote = grounded
+                if normalize_evidence(grounded) not in normalize_evidence(raw_text):
+                    raise ValueError(
+                        f'Evidence quote for "{item.requirement}" is not present in the resume.'
+                    )
         weighted_points += item.weight * points[item.met]
         total_weight += item.weight
 
@@ -82,13 +184,13 @@ def evaluate_candidate(
     user = f"""Job Description:
 {job_description}
 
-Key Requirements:
+Key Requirements (copy each requirement string EXACTLY — no leading dashes):
 {req_list}
 
 Parsed Profile:
 {json.dumps(profile.model_dump(), indent=2)}
 
-Original Resume (quote from this for evidence):
+Original Resume (evidence_quote MUST be a contiguous verbatim substring of this text, or "Not found"):
 {raw_text}{advocate_section}
 
 Evaluate this candidate against each requirement."""

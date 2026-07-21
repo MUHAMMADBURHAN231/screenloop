@@ -9,6 +9,7 @@ from typing import Any
 from backend.agents.advocate import advocate_candidate
 from backend.agents.evaluator import evaluate_candidate
 from backend.agents.parser import parse_resume
+from backend.agents.requirements import extract_requirements
 from backend.config import MAX_CONCURRENCY
 from backend.models import (
     AdvocateStrength,
@@ -21,7 +22,6 @@ from backend.models import (
     ScreeningRun,
 )
 from backend.openai_client import OpenAIClient
-from backend.pdf_extract import extract_requirements_from_jd
 from backend.store import add_event, save_run
 
 
@@ -245,8 +245,6 @@ async def run_screening_pipeline(
 ) -> ScreeningRun:
     run.created_at = run.created_at or time.time()
     run.stage = PipelineStage.PARSING
-    requirements = run.requirements or extract_requirements_from_jd(run.job_description)
-    run.requirements = requirements
 
     if not run.job_description.strip():
         run.stage = PipelineStage.FAILED
@@ -261,6 +259,22 @@ async def run_screening_pipeline(
         run.completed_at = time.time()
         save_run(run)
         return run
+
+    if run.requirements:
+        requirements = run.requirements
+    else:
+        mock_req = None
+        if mock_handlers is not None:
+            mock_req = mock_handlers.get("__requirements__")
+        requirements, req_trace = await asyncio.to_thread(
+            extract_requirements,
+            run.job_description,
+            client=client,
+            mock_response=mock_req,
+            allow_model=mock_handlers is None,
+        )
+        run.requirements = requirements
+        run.requirements_trace = req_trace
 
     await _emit(
         run,
