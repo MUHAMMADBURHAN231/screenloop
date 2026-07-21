@@ -1,30 +1,118 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from backend.models import AdvocateStrength, CandidateResult, MetStatus
 
 
-def _parser(name: str, skills: list[str], years: float, roles: list[dict], flags: list[str] | None = None):
-    return (
-        {
-            "name": name,
-            "roles": roles,
-            "skills": skills,
-            "education": "Bachelor's in relevant field",
-            "years_exp": years,
-            "gaps": [],
-            "raw_flags": flags or [],
-        },
-        json.dumps({"name": name}),
-    )
+def _line(raw_text: str, *needles: str) -> str:
+    for line in raw_text.splitlines():
+        stripped = line.strip()
+        if stripped and any(needle.casefold() in stripped.casefold() for needle in needles):
+            return stripped
+    return "Not found"
 
 
-def _evaluator(score: int, verdict: str, requirements: list[dict], red_flags: list[str] | None = None):
+def _parser(candidate: CandidateResult, name: str, level: int):
+    raw_text = candidate.raw_text
+    role_line = _line(raw_text, " — ", " | ")
+    role_parts = re.split(r"\s+[—|]\s+", role_line, maxsplit=1)
+    roles = []
+    if role_line != "Not found":
+        roles.append(
+            {
+                "title": role_parts[0],
+                "company": role_parts[1] if len(role_parts) > 1 else "",
+                "duration": "",
+                "highlights": [],
+            }
+        )
+    skills = [
+        skill
+        for skill in ("Greenhouse", "Lever", "LinkedIn Recruiter", "Gem", "Boolean Search")
+        if skill.casefold() in raw_text.casefold()
+    ]
+    years_match = re.search(r"(\d+)\s+years", raw_text, re.IGNORECASE)
+    education = _line(raw_text, "education")
     data = {
-        "requirements": requirements,
-        "score_0_100": score,
+        "name": name,
+        "roles": roles,
+        "skills": skills,
+        "education": "" if education == "Not found" else education,
+        "years_exp": float(years_match.group(1)) if years_match else float(max(level, 0)),
+        "gaps": [],
+        "raw_flags": ["Non-standard formatting"] if level == 1 else [],
+    }
+    return data, json.dumps(data)
+
+
+def _requirement_config(requirement: str) -> tuple[tuple[str, ...], int, float]:
+    lowered = requirement.casefold()
+    if "full-cycle" in lowered or "years" in lowered:
+        return (
+            ("full-cycle", "years agency recruiting", "years technical recruiting", "equivalent experience"),
+            3,
+            2.0,
+        )
+    if "senior engineering" in lowered or "staff+" in lowered:
+        return (
+            ("staff+", "senior engineering", "senior roles", "senior engineers", "technical interviews"),
+            4,
+            1.75,
+        )
+    if any(word in lowered for word in ("greenhouse", "lever", "ats", "sourcing tools")):
+        return (("greenhouse", "lever", "ats"), 3, 1.5)
+    if "boolean" in lowered:
+        return (("boolean",), 3, 1.25)
+    if "diverse" in lowered or "debrief" in lowered:
+        return (("diverse", "structured debrief", "debrief", "underrepresented"), 3, 1.0)
+    if "written communication" in lowered or "candidate outreach" in lowered:
+        return (("written communication", "candidate outreach", "candidate communication"), 2, 1.0)
+    if "degree" in lowered or "education" in lowered:
+        return (("education", "b.s.", "b.a.", "m.s.", "ms computer"), 1, 0.75)
+    return ((), 5, 1.0)
+
+
+def _evaluator(
+    verdict: str,
+    requirements: list[str],
+    raw_text: str,
+    level: int,
+    red_flags: list[str] | None = None,
+    status_overrides: dict[str, MetStatus] | None = None,
+):
+    rows = []
+    for requirement in requirements:
+        needles, threshold, weight = _requirement_config(requirement)
+        evidence = _line(raw_text, *needles) if needles else "Not found"
+        if evidence == "Not found":
+            met = MetStatus.NO
+        elif level >= threshold:
+            met = MetStatus.YES
+        elif level >= max(1, threshold - 2):
+            met = MetStatus.PARTIAL
+        else:
+            met = MetStatus.NO
+        if evidence != "Not found" and status_overrides and requirement in status_overrides:
+            met = status_overrides[requirement]
+        rows.append(
+            {
+                "requirement": requirement,
+                "met": met.value,
+                "evidence_quote": evidence,
+                "weight": weight,
+                "note": (
+                    "Grounded resume evidence supports this assessment."
+                    if evidence != "Not found"
+                    else "No direct evidence was found in the resume."
+                ),
+            }
+        )
+    data = {
+        "requirements": rows,
+        "score_0_100": 0,
         "verdict_line": verdict,
         "red_flags": red_flags or [],
     }
@@ -41,52 +129,28 @@ def _advocate(strength: str, case: str, recommend: bool, evidence: list[str]):
     return data, json.dumps(data)
 
 
-DEFAULT_REQUIREMENTS = [
-    {
-        "requirement": "5+ years full-cycle technical recruiting in SaaS",
-        "met": MetStatus.YES.value,
-        "evidence_quote": "6 years technical recruiting at CloudHire SaaS",
-        "weight": 2.0,
-        "note": "Exceeds minimum experience requirement.",
-    },
-    {
-        "requirement": "Senior engineering placement track record",
-        "met": MetStatus.YES.value,
-        "evidence_quote": "Placed 12 Staff+ engineers in 2024",
-        "weight": 1.5,
-        "note": "Strong placement metrics documented.",
-    },
-    {
-        "requirement": "ATS and sourcing tool proficiency",
-        "met": MetStatus.YES.value,
-        "evidence_quote": "Greenhouse, Lever, LinkedIn Recruiter",
-        "weight": 1.0,
-        "note": "All required tools listed.",
-    },
-]
-
-
-def get_mock_handlers(candidates: list[CandidateResult]) -> dict[str, dict[str, Any]]:
+def get_mock_handlers(
+    candidates: list[CandidateResult], requirements: list[str]
+) -> dict[str, dict[str, Any]]:
     """Deterministic mock responses for CLI/tests without API calls."""
     handlers: dict[str, dict[str, Any]] = {}
 
     profiles = {
-        "01_sarah_chen": ("Sarah Chen", 88, "Strong SaaS recruiter with proven Staff+ placements."),
-        "02_marcus_williams": ("Marcus Williams", 82, "Solid agency background, excellent pipeline builder."),
-        "03_priya_patel": ("Priya Patel", 79, "Good technical screening skills, Greenhouse expert."),
-        "04_james_okonkwo": ("James Okonkwo", 76, "Experienced RPO recruiter, strong communication."),
-        "05_emily_rodriguez": ("Emily Rodriguez", 74, "Agency veteran with diverse pipeline experience."),
-        "06_david_kim": ("David Kim", 71, "Capable recruiter, meets most requirements."),
-        "07_lisa_thompson": ("Lisa Thompson", 68, "Decent fit but lighter on Staff+ placements."),
-        "08_alex_martinez": ("Alex Martinez", 65, "Generalist recruiter, limited SaaS depth."),
-        # Advocate bait — great fit, bad keywords
-        "09_jordan_blake": ("Jordan Blake", 42, "Unconventional background, weak keyword match."),
-        "10_morgan_lee": ("Morgan Lee", 38, "Career switcher, formatting issues obscure experience."),
-        "11_casey_rivera": ("Casey Rivera", 45, "Non-traditional path, strong hidden qualifications."),
-        "12_taylor_brooks": ("Taylor Brooks", 52, "Junior-mid level, below senior threshold."),
-        "13_chris_anderson": ("Chris Anderson", 48, "Limited SaaS experience, general HR background."),
-        "14_jamie_foster": ("Jamie Foster", 44, "Coordinator background, aspiring recruiter."),
-        "15_riley_morgan": ("Riley Morgan", 40, "Entry-level recruiting, needs development."),
+        "01_sarah_chen": ("Sarah Chen", 5, "Strong SaaS recruiter with proven Staff+ placements."),
+        "02_marcus_williams": ("Marcus Williams", 5, "Solid agency background and pipeline ownership."),
+        "03_priya_patel": ("Priya Patel", 4, "Strong technical screening and Greenhouse experience."),
+        "04_james_okonkwo": ("James Okonkwo", 4, "Experienced RPO recruiter with diverse pipelines."),
+        "05_emily_rodriguez": ("Emily Rodriguez", 4, "Agency recruiter with senior placements."),
+        "06_david_kim": ("David Kim", 3, "Meets several core technical recruiting requirements."),
+        "07_lisa_thompson": ("Lisa Thompson", 3, "Relevant recruiter with lighter senior-level evidence."),
+        "08_alex_martinez": ("Alex Martinez", 4, "Generalist recruiter with limited SaaS depth."),
+        "09_jordan_blake": ("Jordan Blake", 1, "Non-standard titles hide relevant talent work."),
+        "10_morgan_lee": ("Morgan Lee", 1, "Career switcher whose engineering background needs review."),
+        "11_casey_rivera": ("Casey Rivera", 1, "Non-traditional talent path needs a second look."),
+        "12_taylor_brooks": ("Taylor Brooks", 2, "Junior recruiter below the senior threshold."),
+        "13_chris_anderson": ("Chris Anderson", 1, "General HR background with limited technical evidence."),
+        "14_jamie_foster": ("Jamie Foster", 1, "Coordinator experience without full-cycle ownership."),
+        "15_riley_morgan": ("Riley Morgan", 0, "Entry-level profile without senior recruiting evidence."),
     }
 
     advocate_bait = {"09_jordan_blake", "10_morgan_lee", "11_casey_rivera"}
@@ -95,49 +159,69 @@ def get_mock_handlers(candidates: list[CandidateResult]) -> dict[str, dict[str, 
         cid = candidate.candidate_id
         if cid not in profiles:
             continue
-        name, score, verdict = profiles[cid]
+        name, level, verdict = profiles[cid]
         handlers[cid] = {
-            "parser": _parser(
-                name,
-                ["Technical Recruiting", "Greenhouse", "Boolean Search"],
-                6.0 if score > 70 else 3.5,
-                [{"title": "Technical Recruiter", "company": "TechCorp", "duration": "3 years", "highlights": ["Placed engineers"]}],
-                ["Non-standard formatting"] if cid in advocate_bait else [],
-            ),
+            "parser": _parser(candidate, name, level),
             "evaluator": _evaluator(
-                score,
                 verdict,
-                [
-                    {**DEFAULT_REQUIREMENTS[0], "met": MetStatus.YES.value if score > 70 else MetStatus.NO.value},
-                    {**DEFAULT_REQUIREMENTS[1], "met": MetStatus.YES.value if score > 65 else MetStatus.PARTIAL.value},
-                    {**DEFAULT_REQUIREMENTS[2], "met": MetStatus.YES.value if score > 50 else MetStatus.NO.value},
-                ],
+                requirements,
+                candidate.raw_text,
+                level,
                 ["Keyword gaps"] if cid in advocate_bait else [],
+                (
+                    {
+                        requirement: (
+                            MetStatus.PARTIAL
+                            if "degree" in requirement.casefold()
+                            else MetStatus.NO
+                        )
+                        for requirement in requirements
+                        if any(
+                            keyword in requirement.casefold()
+                            for keyword in ("full-cycle", "greenhouse", "lever", "degree")
+                        )
+                    }
+                    if cid == "11_casey_rivera"
+                    else None
+                ),
             ),
         }
 
         if cid in advocate_bait:
+            evidence_map = {
+                "09_jordan_blake": (
+                    "ran all hiring for 40 person engineering org",
+                    "wrote boolean search playbooks used by recruiting team",
+                    'placed 8 senior engineers through internal mobility (not counted as "recruiting" in title)',
+                ),
+                "10_morgan_lee": (
+                    "Built hiring process for 60-person distributed eng team",
+                    "Internal mobility: moved 6 engineers to senior/staff roles",
+                    "Conducted 200+ technical interviews",
+                ),
+                "11_casey_rivera": (
+                    "Designed and ran technical hiring program",
+                    "Created Boolean search templates",
+                    "Achieved 42-day average fill time",
+                ),
+            }
+            evidence = [
+                _line(candidate.raw_text, needle) for needle in evidence_map[cid]
+            ]
             handlers[cid]["advocate"] = _advocate(
                 AdvocateStrength.STRONG.value,
-                f"{name} is a false negative — career switcher with 7 years equivalent recruiting "
-                f"experience in talent operations that maps directly to this role.",
+                f"{name} is a false negative: concrete hiring work is hidden by "
+                "non-standard titles and formatting.",
                 True,
-                [
-                    "Led hiring for 40-person engineering org as Talent Ops Manager",
-                    "Built Boolean search playbooks used by 5 recruiters",
-                    "Placed 8 senior engineers through internal mobility program",
-                ],
+                evidence,
             )
             handlers[cid]["rescore"] = _evaluator(
-                78,
-                f"Strong fit after advocate review — overlooked talent ops experience.",
-                [
-                    {**DEFAULT_REQUIREMENTS[0], "met": MetStatus.YES.value, "note": "Talent ops counts as recruiting."},
-                    {**DEFAULT_REQUIREMENTS[1], "met": MetStatus.PARTIAL.value, "note": "Internal mobility placements valid."},
-                    DEFAULT_REQUIREMENTS[2],
-                ],
+                "Strong fit after grounded Advocate review.",
+                requirements,
+                candidate.raw_text,
+                3 if cid == "11_casey_rivera" else 4,
             )
-        elif score < 70:
+        else:
             handlers[cid]["advocate"] = _advocate(
                 AdvocateStrength.WEAK.value,
                 f"{name} does not present a compelling case for reconsideration.",

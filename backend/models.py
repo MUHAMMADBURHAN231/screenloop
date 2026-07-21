@@ -39,13 +39,13 @@ class RequirementScore(BaseModel):
     requirement: str
     met: MetStatus
     evidence_quote: str
-    weight: float = 1.0
+    weight: float = Field(default=1.0, ge=0.5, le=2.0)
     note: str = ""
 
 
 class EvaluationResult(BaseModel):
     requirements: list[RequirementScore] = Field(default_factory=list)
-    score_0_100: int = 0
+    score_0_100: int = Field(default=0, ge=0, le=100)
     verdict_line: str = ""
     red_flags: list[str] = Field(default_factory=list)
 
@@ -63,6 +63,12 @@ class AgentTrace(BaseModel):
     response_raw: str
     parsed: dict[str, Any] | None = None
     error: str | None = None
+
+
+class AgentExecutionError(ValueError):
+    def __init__(self, message: str, trace: AgentTrace) -> None:
+        super().__init__(message)
+        self.trace = trace
 
 
 class CandidateStatus(str, Enum):
@@ -133,3 +139,4 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     model: str
     version: str = "1.0.0"
+    demo_mode: bool = False

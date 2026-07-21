@@ -6,12 +6,13 @@ Return valid JSON matching the schema."""
 
 EVALUATOR_SYSTEM = """You are the EVALUATOR agent for ScreenLoop.
 Score a parsed candidate profile against job requirements.
-For EACH requirement you MUST provide:
+Return EACH supplied requirement verbatim, exactly once, and in the supplied order.
+For each requirement provide:
 - met: yes | partial | no
 - evidence_quote: direct quote from resume text supporting your decision (or "Not found" if absent)
 - weight: importance 0.5-2.0 based on JD emphasis
-- note: one sentence explaining the score
-Compute score_0_100 as weighted average of met status (yes=100, partial=50, no=0).
+- note: one sentence explaining the assessment
+The server computes the authoritative weighted score. Return your best score estimate in score_0_100.
 Write a one-line verdict_line summarizing fit.
 List genuine red_flags only."""
 

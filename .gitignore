@@ -10,3 +10,8 @@ backend/runs/*.json
 !backend/runs/.gitkeep
 .DS_Store
 *.log
+*.tsbuildinfo
+.claude/
+final-pack/
+final-pack.zip
+FABLE5-MIND.md

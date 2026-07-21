@@ -16,9 +16,10 @@ Upload a JD + resume batch. Three GPT-5.6 agents work in sequence:
 3. **Advocate** — argues the best case for bottom-half candidates (false-negative rescue)
 
 Every decision is a first-class, inspectable object. One click drafts personalized outreach. Export the full audit trail as JSON or Markdown.
+Before ranking, the backend verifies that evidence quotes occur in the original resume, every JD requirement is covered, weights are bounded, and score arithmetic is reproducible.
 
 ## The Killer Demo Moment
-Jordan Blake scores 42/100 on keywords. The Advocate finds 7 years of talent ops experience buried in non-standard formatting. Re-score: 78. Rank jumps from bottom half to #4. That's the 15 seconds judges remember.
+In the deterministic sample, Casey Rivera starts at 16/100 and rank #13 because non-standard titles hide relevant hiring work. The Advocate surfaces exact resume evidence; the verified re-score is 80 and rank #4. Live GPT-5.6 scores vary, but the evidence and score validation rules do not.
 
 ## Built With
 - **Codex (Cursor)**: scaffolding, PDF layer, SSE progress, sample data, test harness
@@ -32,5 +33,5 @@ Pilot with 2 recruiting agencies already in my outreach pipeline. ScreenLoop bec
 ```bash
 cp .env.example .env  # add OPENAI_API_KEY
 ./run.ps1
-# Load sample JD → Load 15 sample resumes & screen
+# The sample JD loads automatically → click "Screen 15 sample resumes"
 ```

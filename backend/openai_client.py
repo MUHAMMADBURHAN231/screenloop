@@ -6,13 +6,19 @@ import time
 from typing import Any, Callable, TypeVar
 
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from backend.config import API_TIMEOUT_SECONDS, OPENAI_API_KEY, OPENAI_MODEL
 
 T = TypeVar("T", bound=BaseModel)
 
 FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+
+
+class ModelOutputError(ValueError):
+    def __init__(self, message: str, raw_response: str = "") -> None:
+        super().__init__(message)
+        self.raw_response = raw_response
 
 
 def strip_fences(text: str) -> str:
@@ -76,7 +82,9 @@ class OpenAIClient:
                 if attempt < retries:
                     time.sleep(0.5 * (attempt + 1))
                     continue
-                raise ValueError(f"Failed to parse model response: {exc}") from exc
+                raise ModelOutputError(
+                    f"Failed to parse model response: {exc}", raw
+                ) from exc
             except Exception as exc:
                 last_error = exc
                 if attempt < retries and _is_retryable(exc):
@@ -106,13 +114,38 @@ def call_with_model(
     client: OpenAIClient | None = None,
 ) -> tuple[T, str]:
     openai_client = client or OpenAIClient()
-    parsed, raw = openai_client.structured_call(
-        system=system,
-        user=user,
-        schema_name=schema_name,
-        schema=schema,
-    )
-    return model_cls.model_validate(parsed), raw
+    raw_attempts: list[str] = []
+    last_error: Exception | None = None
+
+    for attempt in range(2):
+        try:
+            parsed, raw = openai_client.structured_call(
+                system=system,
+                user=user,
+                schema_name=schema_name,
+                schema=schema,
+                retries=0,
+            )
+            raw_attempts.append(raw)
+            model = model_cls.model_validate(parsed)
+            return model, "\n\n--- retry ---\n\n".join(raw_attempts)
+        except ModelOutputError as exc:
+            last_error = exc
+            if exc.raw_response:
+                raw_attempts.append(exc.raw_response)
+        except ValidationError as exc:
+            last_error = exc
+        except Exception as exc:
+            last_error = exc
+            if not _is_retryable(exc):
+                raise
+        if attempt == 0:
+            time.sleep(0.5)
+
+    raise ModelOutputError(
+        f"Model output remained invalid after one retry: {last_error}",
+        "\n\n--- retry ---\n\n".join(raw_attempts),
+    ) from last_error
 
 
 MockFn = Callable[..., tuple[dict[str, Any], str]]

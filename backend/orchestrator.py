@@ -12,6 +12,7 @@ from backend.agents.parser import parse_resume
 from backend.config import MAX_CONCURRENCY
 from backend.models import (
     AdvocateStrength,
+    AgentExecutionError,
     AgentTrace,
     CandidateResult,
     CandidateStatus,
@@ -68,8 +69,12 @@ async def process_candidate(
             candidate_id=cid,
         )
         candidate.status = CandidateStatus.PARSING
-        mock_parser = (mock_handlers or {}).get(cid, {}).get("parser")
-        profile, trace = parse_resume(
+        handlers = (mock_handlers or {}).get(cid, {})
+        if mock_handlers is not None and not handlers:
+            raise ValueError(f"No deterministic fixture exists for {candidate.filename}.")
+        mock_parser = handlers.get("parser")
+        profile, trace = await asyncio.to_thread(
+            parse_resume,
             candidate.raw_text,
             client=client,
             mock_response=mock_parser,
@@ -85,8 +90,9 @@ async def process_candidate(
             candidate_id=cid,
         )
         candidate.status = CandidateStatus.EVALUATING
-        mock_eval = (mock_handlers or {}).get(cid, {}).get("evaluator")
-        evaluation, eval_trace = evaluate_candidate(
+        mock_eval = handlers.get("evaluator")
+        evaluation, eval_trace = await asyncio.to_thread(
+            evaluate_candidate,
             run.job_description,
             requirements,
             profile,
@@ -98,17 +104,22 @@ async def process_candidate(
         candidate.evaluation = evaluation
         candidate.final_score = evaluation.score_0_100
         candidate.status = CandidateStatus.COMPLETE
+        candidate.error = None
     except Exception as exc:
         candidate.status = CandidateStatus.NEEDS_MANUAL_REVIEW
         candidate.error = str(exc)
-        candidate.traces.append(
-            AgentTrace(
-                agent="PIPELINE",
-                prompt="",
-                response_raw="",
-                error=str(exc),
+        if isinstance(exc, AgentExecutionError):
+            candidate.traces.append(exc.trace)
+        else:
+            candidate.traces.append(
+                AgentTrace(
+                    agent="PIPELINE",
+                    prompt="",
+                    response_raw="",
+                    error=str(exc),
+                )
             )
-        )
+    save_run(run)
 
 
 async def run_advocate_pass(
@@ -135,61 +146,91 @@ async def run_advocate_pass(
         progress=0.7,
     )
 
-    for candidate in bottom_half:
+    semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+
+    async def review_candidate(candidate: CandidateResult) -> None:
         if not candidate.parsed or not candidate.evaluation:
-            continue
+            return
         cid = candidate.candidate_id
-        candidate.status = CandidateStatus.ADVOCATING
-        mock_adv = (mock_handlers or {}).get(cid, {}).get("advocate")
-        advocate, adv_trace = advocate_candidate(
-            run.job_description,
-            candidate.parsed,
-            candidate.evaluation,
-            candidate.raw_text,
-            client=client,
-            mock_response=mock_adv,
-        )
-        candidate.traces.append(adv_trace)
-        candidate.advocate = advocate
+        async with semaphore:
+            try:
+                candidate.status = CandidateStatus.ADVOCATING
+                handlers = (mock_handlers or {}).get(cid, {})
+                if mock_handlers is not None and "advocate" not in handlers:
+                    raise ValueError(
+                        f"No Advocate fixture exists for {candidate.filename}."
+                    )
+                advocate, adv_trace = await asyncio.to_thread(
+                    advocate_candidate,
+                    run.job_description,
+                    candidate.parsed,
+                    candidate.evaluation,
+                    candidate.raw_text,
+                    client=client,
+                    mock_response=handlers.get("advocate"),
+                )
+                candidate.traces.append(adv_trace)
+                candidate.advocate = advocate
 
-        if (
-            advocate.recommend_second_look
-            and advocate.strength == AdvocateStrength.STRONG
-        ):
-            candidate.second_look = True
-            candidate.evaluation_before_rescore = candidate.evaluation
-            candidate.status = CandidateStatus.RESCORING
-            await _emit(
-                run,
-                callback,
-                PipelineStage.ADVOCATING,
-                f"Re-scoring {candidate.parsed.name} after advocate rescue",
-                candidate_id=cid,
-            )
-            mock_rescore = (mock_handlers or {}).get(cid, {}).get("rescore")
-            advocate_brief = json.dumps(advocate.model_dump(), indent=2)
-            new_eval, rescore_trace = evaluate_candidate(
-                run.job_description,
-                requirements,
-                candidate.parsed,
-                candidate.raw_text,
-                advocate_brief=advocate_brief,
-                client=client,
-                mock_response=mock_rescore,
-            )
-            candidate.traces.append(rescore_trace)
-            candidate.evaluation = new_eval
-            candidate.final_score = new_eval.score_0_100
+                if (
+                    advocate.recommend_second_look
+                    and advocate.strength == AdvocateStrength.STRONG
+                ):
+                    candidate.second_look = True
+                    candidate.evaluation_before_rescore = candidate.evaluation
+                    candidate.status = CandidateStatus.RESCORING
+                    await _emit(
+                        run,
+                        callback,
+                        PipelineStage.ADVOCATING,
+                        f"Re-scoring {candidate.parsed.name} after advocate rescue",
+                        candidate_id=cid,
+                    )
+                    if mock_handlers is not None and "rescore" not in handlers:
+                        raise ValueError(
+                            f"No re-score fixture exists for {candidate.filename}."
+                        )
+                    advocate_brief = json.dumps(advocate.model_dump(), indent=2)
+                    new_eval, rescore_trace = await asyncio.to_thread(
+                        evaluate_candidate,
+                        run.job_description,
+                        requirements,
+                        candidate.parsed,
+                        candidate.raw_text,
+                        advocate_brief=advocate_brief,
+                        client=client,
+                        mock_response=handlers.get("rescore"),
+                    )
+                    candidate.traces.append(rescore_trace)
+                    candidate.evaluation = new_eval
+                    candidate.final_score = new_eval.score_0_100
 
-        candidate.status = CandidateStatus.COMPLETE
+                candidate.status = CandidateStatus.COMPLETE
+                candidate.error = None
+            except Exception as exc:
+                candidate.status = CandidateStatus.NEEDS_MANUAL_REVIEW
+                candidate.error = f"Advocate review failed: {exc}"
+                candidate.second_look = False
+                if isinstance(exc, AgentExecutionError):
+                    candidate.traces.append(exc.trace)
+                else:
+                    candidate.traces.append(
+                        AgentTrace(
+                            agent="ADVOCATE_PIPELINE",
+                            prompt="",
+                            response_raw="",
+                            error=str(exc),
+                        )
+                    )
+            save_run(run)
+
+    await asyncio.gather(*(review_candidate(candidate) for candidate in bottom_half))
 
 
 def rank_candidates(run: ScreeningRun) -> None:
-    completed = [
-        c
-        for c in run.candidates
-        if c.status in (CandidateStatus.COMPLETE, CandidateStatus.NEEDS_MANUAL_REVIEW)
-    ]
+    for candidate in run.candidates:
+        candidate.rank = None
+    completed = [c for c in run.candidates if c.status == CandidateStatus.COMPLETE]
     completed.sort(key=lambda c: c.final_score, reverse=True)
     for idx, candidate in enumerate(completed, start=1):
         candidate.rank = idx
@@ -210,12 +251,14 @@ async def run_screening_pipeline(
     if not run.job_description.strip():
         run.stage = PipelineStage.FAILED
         run.error = "Job description is empty."
+        run.completed_at = time.time()
         save_run(run)
         return run
 
     if not run.candidates:
         run.stage = PipelineStage.FAILED
         run.error = "No candidates to screen."
+        run.completed_at = time.time()
         save_run(run)
         return run
 
@@ -259,12 +302,13 @@ async def run_screening_pipeline(
     rank_candidates(run)
     run.stage = PipelineStage.COMPLETE
     run.completed_at = time.time()
+    ranked_count = sum(candidate.rank is not None for candidate in run.candidates)
 
     await _emit(
         run,
         progress_callback,
         PipelineStage.COMPLETE,
-        f"Screening complete — {len(run.candidates)} candidates ranked",
+        f"Screening complete — {ranked_count} candidates ranked",
         progress=1.0,
     )
     save_run(run)

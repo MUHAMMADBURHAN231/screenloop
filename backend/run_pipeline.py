@@ -104,7 +104,7 @@ async def main() -> int:
     if args.mock:
         from backend.tests.fixtures import get_mock_handlers
 
-        mock_handlers = get_mock_handlers(run.candidates)
+        mock_handlers = get_mock_handlers(run.candidates, run.requirements)
     else:
         client = OpenAIClient()
 

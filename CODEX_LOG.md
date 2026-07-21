@@ -12,3 +12,7 @@ One line per significant Codex/Cursor task. Feeds README "How Codex and GPT-5.6 
 - Built Next.js single-page workbench with pipeline view, audit panel, outreach modal
 - Added CLI `run_pipeline.py --sample` and pytest suite with mocked agent responses
 - Wrote Makefile/run scripts for one-command local launch
+- Replaced shared demo fixtures with candidate-specific, verbatim resume evidence
+- Added server-owned weighted scoring and evidence/requirement validation
+- Hardened concurrent agent execution, terminal failures, and unranked manual-review states
+- Exposed original resumes and complete Parser/Evaluator/Advocate/Re-score traces in the audit panel

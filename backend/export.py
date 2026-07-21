@@ -47,6 +47,30 @@ Draft a personalized outreach email to invite this candidate to a screening call
     )
 
 
+def draft_outreach_template(run: ScreeningRun, candidate: CandidateResult) -> OutreachDraft:
+    """Deterministic outreach draft for demo mode (no API key required)."""
+    name = candidate.parsed.name if candidate.parsed else candidate.filename
+    first_name = name.split()[0] if name else "there"
+    role_line = "an open role"
+    if run.job_description.strip():
+        role_line = run.job_description.strip().splitlines()[0].lstrip("# ").strip()[:80]
+    skills = ", ".join(candidate.parsed.skills[:3]) if candidate.parsed and candidate.parsed.skills else "your background"
+    body = (
+        f"Hi {first_name},\n\n"
+        f"I came across your profile while hiring for {role_line}. "
+        f"Your experience with {skills} stood out — you scored in our top group "
+        f"({candidate.final_score}/100) against the role's requirements.\n\n"
+        "Would you be open to a 20-minute intro call this week?\n\n"
+        "Best,\nThe Recruiting Team"
+    )
+    return OutreachDraft(
+        candidate_id=candidate.candidate_id,
+        candidate_name=name,
+        subject=f"Quick chat about {role_line}?",
+        body=body,
+    )
+
+
 def export_json_report(run: ScreeningRun) -> str:
     return run.model_dump_json(indent=2)
 

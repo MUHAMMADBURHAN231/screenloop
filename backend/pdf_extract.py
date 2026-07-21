@@ -48,8 +48,8 @@ def extract_requirements_from_jd(jd_text: str) -> list[str]:
             continue
         if in_req_section and stripped and stripped.startswith("#"):
             break
-        if stripped.startswith(("-", "•", "*")) or re.match(r"^\d+[\.\)]\s", stripped):
-            req = re.sub(r"^[-•*\d\.\)\s]+", "", stripped).strip()
+        if re.match(r"^(?:[-•*]\s+|\d+[.)]\s+)", stripped):
+            req = re.sub(r"^(?:[-•*]\s+|\d+[.)]\s+)", "", stripped).strip()
             if len(req) > 10:
                 requirements.append(req)
 
